@@ -17,7 +17,7 @@
 
   // ---------- Settings ----------
   var STORAGE_KEY = "wevlix.seng330.v1";
-  var SERVICES = ["Student Affairs", "Financial Affairs", "Document Requests"];
+  var SERVICES = ["Student Affairs", "Financial Affairs", "Document Requests", "Hospital", "Immigration Department"];
   var STATUSES = ["waiting", "serving", "completed", "skipped"];
   var MINUTES_PER_PERSON = 5;
 
