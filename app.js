@@ -136,11 +136,28 @@
       receipt(current, readError, tickets);
     }
   }
+  if(mode==='visitor'){
+    const departments=by('departments');
+    const form=by('new-ticket');
+    function selectDepartment(){
+      const active=departments.querySelector(':checked').getAttribute('aria-controls');
+      for(const group of form.querySelectorAll('fieldset')){
+        group.hidden=group.disabled=group.id!==active;
+        if(group.disabled){
+          const previous=group.querySelector(':checked');
+          if(previous)previous.checked=false;
+        }
+      }
+    }
+    departments.addEventListener('change',()=>{ selectDepartment(); show(''); });
+    window.addEventListener('pageshow',selectDepartment);
+    selectDepartment();
+  }
   by('new-ticket')?.addEventListener('submit',e=>{
     e.preventDefault();
     const form=e.currentTarget;
     const service=new FormData(form).get('service');
-    if(!service){show('Choose a service first.',true);form.querySelector('input')?.focus();return;}
+    if(!service){show('Choose a service first.',true);form.querySelector('input:enabled')?.focus();return;}
     void action(()=>{
       const ticket=q?.issue(service);
       if(!ticket)return ()=>show(q?.getError()||'Could not issue a ticket.',true);

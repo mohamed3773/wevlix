@@ -412,3 +412,18 @@ body[data-view="visitor"] .panel-head{min-height:0;margin-bottom:13px}
   body[data-view="visitor"] fieldset{gap:6px;margin-bottom:10px}
   body[data-view="visitor"] #new-ticket .feedback:empty{display:none}
 }
+
+/* Visitor department selector */
+#departments{grid-template-columns:1fr 1fr 1.35fr;gap:7px;margin-bottom:14px}
+#departments label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 3px;min-width:0;border:1px solid #dce0e9;border-radius:11px;font-size:13px;font-weight:650;text-align:center;line-height:1.2;cursor:pointer;overflow-wrap:anywhere}
+#departments input{position:absolute;opacity:0}
+#departments svg{display:block}
+#departments label:hover{background:#faf9ff}
+#departments label:has(:checked){color:#4931c4;border-color:#755bff;background:#f3f0ff;box-shadow:inset 0 0 0 1px #755bff}
+#departments label:has(:focus-visible){outline:2px solid #5739da;outline-offset:2px}
+#new-ticket fieldset[hidden]{display:none}
+@media(max-width:480px){
+  #departments{gap:4px}
+  #departments label{font-size:clamp(11px,3.2vw,13px)}
+}
+@media(forced-colors:active){#departments label:has(:checked){border:3px solid Highlight}}

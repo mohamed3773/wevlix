@@ -17,7 +17,11 @@
 
   // ---------- Settings ----------
   var STORAGE_KEY = "wevlix.seng330.v1";
-  var SERVICES = ["Student Affairs", "Financial Affairs", "Document Requests", "Hospital", "Immigration Department"];
+  var SERVICES = ["Student Affairs", "Financial Affairs", "Document Requests",
+    "Patient Registration", "Medical Appointments", "Lab Results",
+    "Residence Permit Application", "Residence Permit Renewal", "Visa Inquiries"];
+  // Older tickets used department names as services.
+  var STORED_SERVICES = SERVICES.concat(["Hospital", "Immigration Department"]);
   var STATUSES = ["waiting", "serving", "completed", "skipped"];
   var MINUTES_PER_PERSON = 5;
 
@@ -140,7 +144,7 @@
   function isValidTicket(t) {
     return !!t && typeof t === "object" &&
       typeof t.id === "string" && /^A-\d{3,}$/.test(t.id) &&
-      SERVICES.indexOf(t.service) !== -1 &&
+      STORED_SERVICES.indexOf(t.service) !== -1 &&
       STATUSES.indexOf(t.status) !== -1 &&
       isCount(t.ahead) && isCount(t.minutes);
   }
