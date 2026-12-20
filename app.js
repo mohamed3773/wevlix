@@ -193,85 +193,101 @@
 // SCRUM-44: Visitor Ticket Sound Notification
 (() => {
   const receipt = document.getElementById('receipt');
-  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!receipt || document.getElementById('call-sound')) return;
 
-  if (!receipt || !Audio || document.getElementById('call-sound')) return;
+  // Keep the visitor's audio context alive while demonstrating the staff console.
+  for (const link of document.querySelectorAll('nav a[href="dashboard.html"], nav a[href="display.html"]')) {
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.title = 'Opens in a new tab';
+  }
 
-  // Create sound notification option
+  const controls = document.createElement('div');
+  controls.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;font-size:14px';
   const label = document.createElement('label');
-  label.style.cssText =
-    'display:flex;align-items:center;gap:8px;margin:12px 0;cursor:pointer;font-size:14px';
-
+  label.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer';
   const toggle = document.createElement('input');
   toggle.type = 'checkbox';
   toggle.id = 'call-sound';
   toggle.autocomplete = 'off';
-  toggle.style.cssText =
-    'accent-color:#493696;width:17px;height:17px;margin:0';
-
+  toggle.style.cssText = 'accent-color:#493696;width:17px;height:17px;margin:0';
   label.append(toggle, 'Play a sound when called');
-  receipt.before(label);
+  const test = document.createElement('button');
+  test.type = 'button';
+  test.textContent = 'Test sound';
+  test.style.cssText = 'background:#f6f3ff;color:#493696;border:1px solid #cabef5;border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit';
+  const note = document.createElement('small');
+  note.setAttribute('role','status');
+  note.style.flexBasis = '100%';
+  controls.append(label, test, note);
+  receipt.before(controls);
 
-  // Initialize browser audio
-  let audio;
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) {
+    toggle.disabled = test.disabled = true;
+    note.textContent = 'Audio unavailable. Follow the ticket status below.';
+    return;
+  }
+  let audio, waitingId, request = 0;
+  const currentId = () => receipt.querySelector('.number')?.textContent.trim();
+  const status = id => id && window.Queue?.list().find(t => t.id === id)?.status;
 
-  toggle.onchange = async () => {
-    if (!toggle.checked) return;
-
+  async function play(kind, id) {
+    const token = ++request;
+    let timer;
     try {
-      audio ??= new Audio();
-      await audio.resume();
+      if (!audio || audio.state === 'closed') audio = new Context();
+      if (audio.state !== 'running') {
+        await Promise.race([
+          audio.resume(),
+          new Promise((_, reject) => { timer = setTimeout(reject, 1800); })
+        ]);
+      }
+      if (token !== request) return;
+      if (audio.state !== 'running') throw new Error('Audio paused');
+      if (kind === 'enable') {
+        note.textContent = 'Alerts on. Use Test sound to check your volume.';
+        return;
+      }
+      if (kind === 'call' && (!toggle.checked || currentId() !== id || status(id) !== 'serving')) return;
+      const start = audio.currentTime + 0.04;
+      [660, 880].forEach((hz, i) => {
+        const t = start + i * 0.33;
+        const tone = audio.createOscillator();
+        const volume = audio.createGain();
+        tone.frequency.value = hz;
+        volume.gain.setValueAtTime(0, t);
+        volume.gain.linearRampToValueAtTime(0.24, t + 0.02);
+        volume.gain.setValueAtTime(0.20, t + 0.15);
+        volume.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
+        tone.connect(volume).connect(audio.destination);
+        tone.start(t);
+        tone.stop(t + 0.46);
+        tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+      });
+      note.textContent = kind === 'test'
+        ? (toggle.checked ? 'Test played. Alerts on.' : 'Test played. Check the box above for ticket alerts.')
+        : 'Your ticket was called.';
     } catch {
-      toggle.checked = false;
-      label.lastChild.textContent =
-        'Sound unavailable. Watch your ticket status.';
-    }
-  };
-
-  // Track the visitor's current ticket
-  let waitingId;
-
-  function checkTicket() {
-    const id = receipt.querySelector('.number')?.textContent;
-
-    const status = id &&
-      window.Queue?.list().find(t => t.id === id)?.status;
-
-    const called =
-      id && id === waitingId && status === 'serving';
-
-    waitingId = status === 'waiting' ? id : null;
-
-    // Prevent duplicate or unwanted notifications
-    if (!called || !toggle.checked || audio?.state !== 'running') {
-      return;
-    }
-
-    // Generate a two-tone notification sound
-    const start = audio.currentTime;
-
-    [660, 880].forEach((frequency, i) => {
-      const time = start + i * 0.2;
-      const tone = audio.createOscillator();
-      const gain = audio.createGain();
-
-      tone.frequency.value = frequency;
-
-      gain.gain.setValueAtTime(0, time);
-      gain.gain.linearRampToValueAtTime(0.16, time + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.32);
-
-      tone.connect(gain).connect(audio.destination);
-
-      tone.start(time);
-      tone.stop(time + 0.33);
-    });
+      if (token !== request) return;
+      if (kind === 'enable') toggle.checked = false;
+      note.textContent = 'Audio paused or blocked. Allow sound, then press Test sound.';
+    } finally { clearTimeout(timer); }
   }
 
-  // Monitor ticket status changes
-  new MutationObserver(checkTicket).observe(receipt, {
-    childList: true
-  });
-
+  test.onclick = () => play('test');
+  toggle.onchange = () => {
+    if (toggle.checked) play('enable');
+    else { request++; note.textContent = 'Alerts off.'; }
+  };
+  function checkTicket() {
+    const id = currentId();
+    const state = status(id);
+    const called = id && id === waitingId && state === 'serving';
+    waitingId = state === 'waiting' ? id : null;
+    if (called && toggle.checked) play('call', id);
+    else if (note.textContent === 'Your ticket was called.' && state !== 'serving') note.textContent = '';
+  }
+  new MutationObserver(checkTicket).observe(receipt, { childList: true, subtree: true, characterData: true });
   checkTicket();
 })();
