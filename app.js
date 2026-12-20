@@ -189,3 +189,89 @@
   window.addEventListener('pageshow',render);
   render();
 })();
+
+// SCRUM-44: Visitor Ticket Sound Notification
+(() => {
+  const receipt = document.getElementById('receipt');
+  const Audio = window.AudioContext || window.webkitAudioContext;
+
+  if (!receipt || !Audio || document.getElementById('call-sound')) return;
+
+  // Create sound notification option
+  const label = document.createElement('label');
+  label.style.cssText =
+    'display:flex;align-items:center;gap:8px;margin:12px 0;cursor:pointer;font-size:14px';
+
+  const toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  toggle.id = 'call-sound';
+  toggle.autocomplete = 'off';
+  toggle.style.cssText =
+    'accent-color:#493696;width:17px;height:17px;margin:0';
+
+  label.append(toggle, 'Play a sound when called');
+  receipt.before(label);
+
+  // Initialize browser audio
+  let audio;
+
+  toggle.onchange = async () => {
+    if (!toggle.checked) return;
+
+    try {
+      audio ??= new Audio();
+      await audio.resume();
+    } catch {
+      toggle.checked = false;
+      label.lastChild.textContent =
+        'Sound unavailable. Watch your ticket status.';
+    }
+  };
+
+  // Track the visitor's current ticket
+  let waitingId;
+
+  function checkTicket() {
+    const id = receipt.querySelector('.number')?.textContent;
+
+    const status = id &&
+      window.Queue?.list().find(t => t.id === id)?.status;
+
+    const called =
+      id && id === waitingId && status === 'serving';
+
+    waitingId = status === 'waiting' ? id : null;
+
+    // Prevent duplicate or unwanted notifications
+    if (!called || !toggle.checked || audio?.state !== 'running') {
+      return;
+    }
+
+    // Generate a two-tone notification sound
+    const start = audio.currentTime;
+
+    [660, 880].forEach((frequency, i) => {
+      const time = start + i * 0.2;
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+
+      tone.frequency.value = frequency;
+
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(0.16, time + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.32);
+
+      tone.connect(gain).connect(audio.destination);
+
+      tone.start(time);
+      tone.stop(time + 0.33);
+    });
+  }
+
+  // Monitor ticket status changes
+  new MutationObserver(checkTicket).observe(receipt, {
+    childList: true
+  });
+
+  checkTicket();
+})();
