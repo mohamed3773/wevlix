@@ -134,6 +134,7 @@
       const current=tickets.find(t=>t.id===receiptId);
 
       receipt(current, readError, tickets);
+      callAlert?.(current, readError);
     }
   }
   if(mode==='visitor'){
@@ -185,71 +186,43 @@
       });
     });
   }
-  q?.subscribe(render);
-  window.addEventListener('pageshow',render);
-  render();
-})();
+  // SCRUM-44: follow the visitor's own ticket, independently of the receipt markup.
+  function createCallAlert() {
+    const receipt = by('receipt');
+    if (!receipt) return;
+    for (const link of document.querySelectorAll('nav a[href="dashboard.html"], nav a[href="display.html"]')) {
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = 'Opens in a new tab';
+    }
 
-// SCRUM-44: Visitor Ticket Sound Notification
-(() => {
-  const receipt = document.getElementById('receipt');
-  if (!receipt || document.getElementById('call-sound')) return;
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return;
+    const key = 'wevlix.visitor.sound.v1';
+    const label = make('label', '');
+    label.style.cssText = 'display:flex;align-items:center;gap:8px;margin:12px 0;cursor:pointer;font-size:14px';
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.id = 'call-sound';
+    toggle.autocomplete = 'off';
+    toggle.style.cssText = 'accent-color:#493696;width:17px;height:17px;margin:0';
+    toggle.checked = true;
+    try { toggle.checked = sessionStorage.getItem(key) !== 'off'; } catch {}
+    label.append(toggle, 'Play a sound when called');
+    const retry = make('button', 'Enable audio', 'secondary');
+    retry.type = 'button';
+    retry.hidden = true;
+    receipt.before(label, retry);
 
-  // Keep the visitor's audio context alive while demonstrating the staff console.
-  for (const link of document.querySelectorAll('nav a[href="dashboard.html"], nav a[href="display.html"]')) {
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.title = 'Opens in a new tab';
-  }
-
-  const controls = document.createElement('div');
-  controls.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;font-size:14px';
-  const label = document.createElement('label');
-  label.style.cssText = 'display:flex;align-items:center;gap:6px;cursor:pointer';
-  const toggle = document.createElement('input');
-  toggle.type = 'checkbox';
-  toggle.id = 'call-sound';
-  toggle.autocomplete = 'off';
-  toggle.style.cssText = 'accent-color:#493696;width:17px;height:17px;margin:0';
-  label.append(toggle, 'Play a sound when called');
-  const test = document.createElement('button');
-  test.type = 'button';
-  test.textContent = 'Test sound';
-  test.style.cssText = 'background:#f6f3ff;color:#493696;border:1px solid #cabef5;border-radius:8px;padding:7px 10px;cursor:pointer;font:inherit';
-  const note = document.createElement('small');
-  note.setAttribute('role','status');
-  note.style.flexBasis = '100%';
-  controls.append(label, test, note);
-  receipt.before(controls);
-
-  const Context = window.AudioContext || window.webkitAudioContext;
-  if (!Context) {
-    toggle.disabled = test.disabled = true;
-    note.textContent = 'Audio unavailable. Follow the ticket status below.';
-    return;
-  }
-  let audio, waitingId, request = 0;
-  const currentId = () => receipt.querySelector('.number')?.textContent.trim();
-  const status = id => id && window.Queue?.list().find(t => t.id === id)?.status;
-
-  async function play(kind, id) {
-    const token = ++request;
-    let timer;
-    try {
-      if (!audio || audio.state === 'closed') audio = new Context();
-      if (audio.state !== 'running') {
-        await Promise.race([
-          audio.resume(),
-          new Promise((_, reject) => { timer = setTimeout(reject, 1800); })
-        ]);
-      }
-      if (token !== request) return;
-      if (audio.state !== 'running') throw new Error('Audio paused');
-      if (kind === 'enable') {
-        note.textContent = 'Alerts on. Use Test sound to check your volume.';
+    let audio, waiting, pending;
+    function flush() {
+      if (!toggle.checked || (!waiting && !pending)) {
+        retry.hidden = true;
         return;
       }
-      if (kind === 'call' && (!toggle.checked || currentId() !== id || status(id) !== 'serving')) return;
+      const ready = audio?.state === 'running';
+      retry.hidden = ready;
+      if (!pending || !ready) return;
       const start = audio.currentTime + 0.04;
       [660, 880].forEach((hz, i) => {
         const t = start + i * 0.33;
@@ -265,29 +238,55 @@
         tone.stop(t + 0.46);
         tone.onended = () => { tone.disconnect(); volume.disconnect(); };
       });
-      note.textContent = kind === 'test'
-        ? (toggle.checked ? 'Test played. Alerts on.' : 'Test played. Check the box above for ticket alerts.')
-        : 'Your ticket was called.';
-    } catch {
-      if (token !== request) return;
-      if (kind === 'enable') toggle.checked = false;
-      note.textContent = 'Audio paused or blocked. Allow sound, then press Test sound.';
-    } finally { clearTimeout(timer); }
+      pending = null;
+    }
+
+    // A suspended tab can recover on focus or on the next user gesture.
+    function enable() {
+      if (!toggle.checked) return;
+      try {
+        if (!audio || audio.state === 'closed') {
+          audio = new Context();
+          audio.onstatechange = flush;
+        }
+        if (audio.state !== 'running') audio.resume().then(flush, flush);
+        flush();
+      } catch { retry.hidden = false; }
+    }
+    toggle.onchange = () => {
+      try { sessionStorage.setItem(key, toggle.checked ? 'on' : 'off'); } catch {}
+      if (toggle.checked) enable();
+      else { pending = null; retry.hidden = true; }
+    };
+    retry.onclick = enable;
+    by('new-ticket')?.addEventListener('submit', enable, true);
+    function recover() {
+      if (waiting || pending) enable();
+    }
+    window.addEventListener('pageshow', recover);
+    window.addEventListener('focus', recover);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) recover(); });
+    document.addEventListener('click', recover);
+
+    return (ticket, readError) => {
+      if (readError) return;
+      if (ticket?.status === 'waiting') {
+        waiting = ticket.id;
+        pending = null;
+      } else {
+        if (ticket?.status !== 'serving') pending = null;
+        else if (waiting === ticket.id && toggle.checked) pending = ticket.id;
+        else if (pending !== ticket.id) pending = null;
+        waiting = null;
+      }
+      if (waiting || pending) enable();
+      else retry.hidden = true;
+    };
   }
 
-  test.onclick = () => play('test');
-  toggle.onchange = () => {
-    if (toggle.checked) play('enable');
-    else { request++; note.textContent = 'Alerts off.'; }
-  };
-  function checkTicket() {
-    const id = currentId();
-    const state = status(id);
-    const called = id && id === waitingId && state === 'serving';
-    waitingId = state === 'waiting' ? id : null;
-    if (called && toggle.checked) play('call', id);
-    else if (note.textContent === 'Your ticket was called.' && state !== 'serving') note.textContent = '';
-  }
-  new MutationObserver(checkTicket).observe(receipt, { childList: true, subtree: true, characterData: true });
-  checkTicket();
+  const callAlert = mode === 'visitor' ? createCallAlert() : null;
+  q?.subscribe(render);
+  window.addEventListener('pageshow',render);
+  render();
 })();
+
