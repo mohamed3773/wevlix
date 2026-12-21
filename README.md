@@ -39,3 +39,4 @@ The demo has one service counter (Counter 01), and the listed departments share 
 - [@mohalselwi](https://github.com/mohalselwi)
 - [@Abdo-Ar7](https://github.com/Abdo-Ar7) — README documentation and local demo guide.
 - [@YASERAL-GABRI](https://github.com/YASERAL-GABRI) — Queue management prototype development and README updates.
+- [@ebraheemkhominy](https://github.com/ebraheemkhominy) — **EBRAHIM ALKHUMAINI SAIF ALKHULAIDI**, Developer 3 (Dashboard Developer).
